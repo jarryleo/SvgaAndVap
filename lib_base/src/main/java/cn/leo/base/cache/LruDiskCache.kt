@@ -137,8 +137,13 @@ class LruDiskCache(
         var total = entrySizes.values.sum()
         if (total <= maxBytes) return
         // lastModified 升序 = 最旧优先淘汰; 刚写入的条目 mtime 最新, 只有单条目超上限时才会被删
+        // mtime 必须在排序前一次性快照: 排序期间命中路径 touch()/外部删除会并发改写 mtime,
+        // 逐次读盘比较会得到互相矛盾的顺序, 触发 TimSort
+        // "Comparison method violates its general contract!" (Crashlytics 3db5639cabbe5757d24a58b9827395e8)
         val victims = entrySizes.keys
-            .sortedBy { name -> runCatching { entry(name).lastModified() }.getOrDefault(0L) }
+            .map { name -> name to runCatching { entry(name).lastModified() }.getOrDefault(0L) }
+            .sortedBy { it.second }
+            .map { it.first }
         for (name in victims) {
             if (total <= maxBytes) break
             val fileSize = entrySizes.remove(name) ?: continue
