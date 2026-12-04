@@ -3,7 +3,6 @@ package com.opensource.svgaplayer.drawer
 import android.annotation.SuppressLint
 import android.content.res.Resources
 import android.graphics.Bitmap
-import android.graphics.BitmapShader
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.DashPathEffect
@@ -67,6 +66,7 @@ internal class SVGACanvasDrawer(
 
     //逐帧复用的临时对象，避免每帧反复分配加剧 GC 压力
     private val matrixValues = FloatArray(9)
+    private val maskScaleMatrix = Matrix()
     private val drawAreaRect = Rect()
     private val marqueeLayerBounds = RectF()
     private val marqueeSrcRect = Rect()
@@ -641,26 +641,32 @@ internal class SVGACanvasDrawer(
             val paint = this.sharedValues.sharedPaint()
             paint.isAntiAlias = videoItem.antiAlias
             paint.alpha = (sprite.frameEntity.alpha * 255).roundToIntSafe()
-            if (sprite.frameEntity.maskPath != null) {
-                val maskPath = sprite.frameEntity.maskPath ?: return@let
-                canvas.save()
-                canvas.concat(frameMatrix)
-                canvas.clipRect(0, 0, drawingBitmap.width, drawingBitmap.height)
-                val bitmapShader =
-                    BitmapShader(bitmap, Shader.TileMode.REPEAT, Shader.TileMode.REPEAT)
-                paint.shader = bitmapShader
+            //遮罩精灵：把 layout 坐标的遮罩路径先放大到 drawingBitmap 像素尺度（frameMatrix
+            //在此处已被 preScale 过，映射单位是 drawingBitmap 像素），再变换到屏幕坐标后仅作裁剪；
+            //内部绘制与普通精灵完全一致，跑马灯对带遮罩的文本占位同样生效
+            //（旧实现走 BitmapShader 静态填充，遮罩内的文本不会滚动）
+            val maskPath = sprite.frameEntity.maskPath
+            if (maskPath != null) {
                 val path = this.sharedValues.sharedPath()
                 maskPath.buildPath(path)
-                canvas.drawPath(path, paint)
-                canvas.restore()
+                maskScaleMatrix.setScale(
+                    (drawingBitmap.width / sprite.frameEntity.layout.width.coerceAtLeast(1.0)).toFloat(),
+                    (drawingBitmap.height / sprite.frameEntity.layout.height.coerceAtLeast(1.0)).toFloat()
+                )
+                path.transform(maskScaleMatrix)
+                path.transform(frameMatrix)
+                canvas.save()
+                canvas.clipPath(path)
+            }
+            val isMarquee = drawTextMarqueeCache[imageKey] ?: false
+            if (isMarquee) {
+                drawMarquee(imageKey, rect, canvas, bitmap, frameMatrix, paint)
             } else {
-                val isMarquee = drawTextMarqueeCache[imageKey] ?: false
-                if (isMarquee) {
-                    drawMarquee(imageKey, rect, canvas, bitmap, frameMatrix, paint)
-                } else {
-                    paint.isFilterBitmap = videoItem.antiAlias
-                    canvas.drawBitmap(bitmap, frameMatrix, paint)
-                }
+                paint.isFilterBitmap = videoItem.antiAlias
+                canvas.drawBitmap(bitmap, frameMatrix, paint)
+            }
+            if (maskPath != null) {
+                canvas.restore()
             }
         }
     }
