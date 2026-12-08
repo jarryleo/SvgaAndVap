@@ -25,9 +25,9 @@ object BitmapSourceCache {
     private var diskCache: LruDiskCache? = null
 
     /**
-     * 初始化缓存目录（BaseInitProvider 进程启动时已自动调用，重复调用无副作用；
-     * 未初始化时 [cacheFile] 返回 null，调用方放弃解码）。
-     * 只记录路径不做磁盘 IO——Provider 的 onCreate 跑在主线程启动期，
+     * 初始化缓存目录（由 [cn.leo.base.AnimLibrary.init] 调用，BitmapDownloader.downloadBitmap 解码前也会兜底调用，
+     * 重复调用无副作用；未初始化时 [cacheFile] 返回 null，调用方放弃解码）。
+     * 只记录路径、扫描转投后台，不阻塞调用线程——init 可能跑在主线程，
      * 目录创建延迟到首次写入：FileDownloadManager 发布文件前会 mkdirs 父目录（IO 线程）
      */
     @Synchronized

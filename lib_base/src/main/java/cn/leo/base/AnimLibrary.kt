@@ -48,7 +48,7 @@ object AnimLibrary {
         applyLogConfig(logEnabled, loggerProxy)
         trustAllCertificates?.let { FileDownloadManager.setTrustAllCertificates(it) }
         bitmapDownloader?.let { setBitmapDownloader(it) }
-        // bitmap 源缓存目录兜底初始化(BaseInitProvider 通常已完成, 此处幂等)
+        // 初始化 bitmap 源文件缓存目录(幂等; 宿主未调用本方法时, BitmapDownloader.downloadBitmap 解码前会兜底初始化)
         BitmapSourceCache.init(context)
     }
 

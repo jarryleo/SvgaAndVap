@@ -21,8 +21,8 @@ import java.net.URL
  * 解码前先经 [FileDownloadManager.shared] 将源文件下载到 [BitmapSourceCache] 磁盘缓存
  * (在途去重与并发额度与其他模块统一), 再以文件流方式解码:
  * 大文件不会整体读入内存, 命中缓存也无需重复下载。
- * 缓存目录由 BaseInitProvider 进程启动时自动初始化；
- * 若宿主移除了自动初始化且从未手动 init，则放弃解码而不是自建网络流下载
+ * 缓存目录由 [cn.leo.base.AnimLibrary.init] 初始化，未经 init 时
+ * BitmapDownloader.downloadBitmap 解码前也会兜底初始化；目录仍不可用则放弃解码而不是自建网络流下载
  */
 object BitmapUrlDecoder : BitmapDecoder<URL>() {
     private const val TAG = "BitmapUrlDecoder"
@@ -32,7 +32,7 @@ object BitmapUrlDecoder : BitmapDecoder<URL>() {
         resolveCacheFile(data)?.let { ImageDecoder.createSource(it) }
 
     override fun onDecode(data: URL, ops: BitmapFactory.Options): Bitmap? {
-        // 缓存目录不可用（自动初始化被移除且从未手动 init）：放弃解码，
+        // 缓存目录不可用（未经 init 也未经 downloadBitmap 兜底初始化）：放弃解码，
         // 不再退化为自建网络流下载——那会绕开统一下载链路且同一图解码两遍要下两次
         val file = resolveCacheFile(data)
         if (file == null) {
