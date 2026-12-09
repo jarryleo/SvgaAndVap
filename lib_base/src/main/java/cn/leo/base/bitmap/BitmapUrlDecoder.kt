@@ -5,10 +5,10 @@ import android.graphics.BitmapFactory
 import android.graphics.ImageDecoder
 import android.os.Build
 import androidx.annotation.RequiresApi
+import cn.leo.base.AnimLibrary
 import cn.leo.base.cache.BitmapSourceCache
 import cn.leo.base.download.DownloadException
 import cn.leo.base.download.DownloadState
-import cn.leo.base.download.FileDownloadManager
 import cn.leo.base.log.BaseLog
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
@@ -18,9 +18,10 @@ import java.net.URL
 /**
  * 通过Url解码 Bitmap
  *
- * 解码前先经 [FileDownloadManager.shared] 将源文件下载到 [BitmapSourceCache] 磁盘缓存
+ * 解码前先经库上下文配置的文件下载器（[AnimLibrary.fileDownloader]，默认
+ * [cn.leo.base.download.FileDownloadManager.shared]）将源文件下载到 [BitmapSourceCache] 磁盘缓存
  * (在途去重与并发额度与其他模块统一), 再以文件流方式解码:
- * 大文件不会整体读入内存, 命中缓存也无需重复下载。
+ * 大文件不会整体读入内存, 命中缓存也无需重新下载。
  * 缓存目录由 [cn.leo.base.AnimLibrary.init] 初始化，未经 init 时
  * BitmapDownloader.downloadBitmap 解码前也会兜底初始化；目录仍不可用则放弃解码而不是自建网络流下载
  */
@@ -63,13 +64,14 @@ object BitmapUrlDecoder : BitmapDecoder<URL>() {
     }
 
     /**
-     * 统一走 FileDownloadManager：同 url+file 的在途下载直接复用（并发解码不再重复下载），
+     * 统一走库上下文配置的文件下载器（默认 [cn.leo.base.download.FileDownloadManager.shared]）：
+     * 同 url+file 的在途下载直接复用（并发解码不再重复下载），
      * 临时文件与原子发布由下载器负责。本方法是同步解码路径（onDecode 内调用），
      * 以 runBlocking 桥接，阻塞时长与旧的自建 OkHttp 下载一致（受 callTimeout 约束）
      */
     private fun downloadToFile(url: URL, cacheFile: File) {
         val status = runBlocking {
-            FileDownloadManager.shared.download(url.toString(), cacheFile)
+            AnimLibrary.fileDownloader.download(url.toString(), cacheFile)
                 .first { it.isSuccessful() || it.isFailed() || it.state == DownloadState.CANCELLED }
         }
         if (!status.isSuccessful()) {

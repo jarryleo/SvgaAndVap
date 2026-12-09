@@ -6,7 +6,7 @@ import cn.leo.base.cache.BitmapCache
 import cn.leo.base.cache.BitmapDiskCache
 import cn.leo.base.download.BitmapDownloadInterface
 import cn.leo.base.download.DownloadStatus
-import cn.leo.base.download.FileDownloadManager
+import cn.leo.base.download.FileDownloadInterface
 import cn.leo.base.log.BaseLog
 import cn.leo.base.log.ILogger
 import com.tencent.qgame.animplayer.cache.VapFileCache
@@ -25,12 +25,12 @@ object VapManager {
     private var appContext: Context? = null
 
     /**
-     * 下载器：统一走进程级共享实例，
-     * 与 svga/bitmap 共享并发额度并按 url+file 做在途去重
+     * 下载器：统一走库上下文配置的文件下载器（默认 FileDownloadManager.shared，
+     * 与 svga/bitmap 共享并发额度并按 url+file 做在途去重），
+     * 可经 [AnimLibrary.setFileDownloader] 替换
      */
-    val downloader by lazy {
-        FileDownloadManager.shared
-    }
+    val downloader: FileDownloadInterface
+        get() = AnimLibrary.fileDownloader
 
 
     /**

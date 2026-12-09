@@ -1,6 +1,7 @@
 package com.tencent.qgame.animplayer.cache
 
 import android.content.Context
+import cn.leo.base.AnimLibrary
 import cn.leo.base.cache.LruDiskCache
 import com.tencent.qgame.animplayer.util.ALog
 import kotlinx.coroutines.CoroutineScope
@@ -19,7 +20,8 @@ import java.security.MessageDigest
  * vap 缓存管理（文件缓存）
  *
  * 存储委托 [LruDiskCache]: 默认 512MB 容量上限(mp4 体积较大), 命中刷新 LRU 顺序,
- * 下载落盘后台记账并按 lastModified 淘汰最旧条目
+ * 下载落盘后台记账并按 lastModified 淘汰最旧条目。
+ * 目录为 <缓存根目录>/vap/（默认 cacheDir/vap/，根目录经 [AnimLibrary.setCacheDir] 更换）
  */
 object VapFileCache : CoroutineScope by MainScope() {
 
@@ -46,7 +48,7 @@ object VapFileCache : CoroutineScope by MainScope() {
     internal fun init(context: Context, onInitComplete: () -> Unit = {}) {
         if (isInitialized()) return
         launch(Dispatchers.IO) {
-            cacheDir = "${context.cacheDir.absolutePath}/vap/"
+            cacheDir = "${AnimLibrary.getCacheDir(context, "vap").absolutePath}/"
             runCatching { File(cacheDir).takeIf { !it.exists() }?.mkdirs() }
             diskCache = LruDiskCache(File(cacheDir), DEFAULT_MAX_CACHE_BYTES).apply { initAsync() }
             onInitComplete.invoke()

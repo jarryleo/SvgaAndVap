@@ -1,8 +1,10 @@
 package com.opensource.svgaplayer.cache
 
+import android.content.Context
 import android.os.Build
 import android.os.SystemClock
 import android.util.LruCache
+import cn.leo.base.cache.DevicePerformance
 import com.opensource.svgaplayer.SVGAConfig
 import com.opensource.svgaplayer.SVGAVideoEntity
 import com.opensource.svgaplayer.utils.log.LogUtils
@@ -14,7 +16,8 @@ import com.opensource.svgaplayer.utils.log.LogUtils
  * 缓存几乎不命中，同一资源被反复解码出多套 bitmap；且 entryRemoved 中的
  * oldValue?.clear() 调用的是 WeakReference.clear()，对 bitmap 释放完全无效。
  *
- * 现改为强引用缓存：总预算按字节计（默认 64MB，见 [defaultMaxBytes]），超限驱逐最旧条目；
+ * 现改为强引用缓存：总预算按字节计（默认按机型性能分档 32MB / 64MB / 128MB，见 [defaultMaxBytes]），
+ * 超限驱逐最旧条目；
  * 驱逐/替换/清空时仅释放无 view 绑定（引用计数为 0）的实体，展示中的动画不受影响，
  * 由其 view clear 时归还缓存。实体释放语义见 [SVGAVideoEntity.release]。
  *
@@ -156,12 +159,52 @@ class SVGAMemoryCache(maxBytes: Long = defaultMaxBytes) {
 
         val INSTANCE by lazy { SVGAMemoryCache(defaultMaxBytes) }
 
-        /** 内存缓存字节预算，默认 100MB */
-        var defaultMaxBytes: Long = 64L * 1024 * 1024
+        /** 低配机型的默认预算 */
+        private const val LOW_END_MAX_BYTES = 32L * 1024 * 1024
+
+        /** 中配机型的默认预算（与旧版固定默认值一致） */
+        private const val MEDIUM_END_MAX_BYTES = 64L * 1024 * 1024
+
+        /** 高配机型的默认预算 */
+        private const val HIGH_END_MAX_BYTES = 128L * 1024 * 1024
+
+        /** 手动指定的预算；null 表示未手动指定，按机型性能智能分配 */
+        private var manualMaxBytes: Long? = null
+
+        /**
+         * 内存缓存字节预算
+         *
+         * 读取：手动设置过则为手动值，否则为按机型性能智能分配的默认值
+         * （低配 32MB / 中配 64MB / 高配 128MB，分档规则见 [DevicePerformance]）；
+         * 写入：视为手动指定，立即生效
+         */
+        var defaultMaxBytes: Long
+            get() = manualMaxBytes ?: autoMaxBytes()
             set(value) {
-                field = value
+                manualMaxBytes = value
                 INSTANCE.resizeCache(value)
             }
+
+        /**
+         * 解析 SVGAManager.init 的默认预算：手动设置过沿用手动值，否则按机型性能分配。
+         * [context] 可为 null，此时退化为仅按物理内存 / CPU 估算
+         */
+        internal fun resolveMaxBytes(context: Context?): Long =
+            manualMaxBytes ?: autoMaxBytes(context)
+
+        private fun autoMaxBytes(context: Context? = null): Long {
+            val budget = when (DevicePerformance.level(context)) {
+                DevicePerformance.Level.LOW -> LOW_END_MAX_BYTES
+                DevicePerformance.Level.MEDIUM -> MEDIUM_END_MAX_BYTES
+                DevicePerformance.Level.HIGH -> HIGH_END_MAX_BYTES
+            }
+            //Android 8.0 之前 bitmap 像素数据计入 Java 堆，预算不上浮到高配档
+            return if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
+                budget.coerceAtMost(MEDIUM_END_MAX_BYTES)
+            } else {
+                budget
+            }
+        }
 
         /** LruCache 的 maxSize 为 Int，字节预算需收敛到 Int 范围且至少为 1 */
         private fun toCacheSize(maxBytes: Long): Int {

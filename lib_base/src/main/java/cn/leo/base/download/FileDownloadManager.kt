@@ -1,5 +1,6 @@
 package cn.leo.base.download
 
+import cn.leo.base.AnimLibrary
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -19,22 +20,16 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.io.File
 import java.io.FileOutputStream
-import java.security.SecureRandom
-import java.security.cert.X509Certificate
 import java.util.concurrent.ConcurrentHashMap
-import java.util.concurrent.TimeUnit
-import javax.net.ssl.HostnameVerifier
-import javax.net.ssl.SSLContext
-import javax.net.ssl.TrustManager
-import javax.net.ssl.X509TrustManager
 
 /**
  * @Author     :Leo
  * Date        :2025/12/29
  * Description : 基于kotlin和协程的文件下载器，使用flow进行状态管理
  *
- * 在途任务按 url + saveFile 去重：同目标文件的并发调用共享同一次下载；
- * svga / vap / bitmap 的下载统一走 [shared] 共享实例，共享并发额度
+ * [FileDownloadInterface] 的默认实现：在途任务按 url + saveFile 去重，同目标文件的并发调用共享同一次下载；
+ * svga / vap / bitmap 的下载统一走 [shared] 共享实例，共享并发额度。
+ * 所用 OkHttpClient 由库上下文统一下发（默认实现 / 宿主自定义），见 [okHttpClient]
  */
 
 @Suppress("Unused")
@@ -63,58 +58,23 @@ class DownloadException(message: String, cause: Throwable? = null) : Exception(m
 @Suppress("Unused")
 class FileDownloadManager(
     maxConcurrentDownloads: Int = 3
-) {
+) : FileDownloadInterface {
     companion object {
 
-        // 信任所有证书的 TrustManager: 仅在宿主显式开启后生效
-        // (自签证书 CDN 等场景的逃生口; 默认走系统校验, 防止动画 URL 被劫持后投毒缓存)
-        private val trustAllCerts = arrayOf<TrustManager>(object : X509TrustManager {
-            override fun checkClientTrusted(chain: Array<out X509Certificate>?, authType: String?) {}
-            override fun checkServerTrusted(chain: Array<out X509Certificate>?, authType: String?) {}
-            override fun getAcceptedIssuers(): Array<X509Certificate> = arrayOf()
-        })
-
-        // 创建 SSL Context
-        private val trustAllSslContext = SSLContext.getInstance("TLS").apply {
-            init(null, trustAllCerts, SecureRandom())
-        }
-
-        // 创建 HostnameVerifier
-        private val trustAllHostnameVerifier = HostnameVerifier { _, _ -> true }
-
-        @Volatile
-        private var trustAllCertificatesEnabled = false
-
-        @Volatile
-        var okHttpClient: OkHttpClient = buildHttpClient(trustAllCertificatesEnabled)
-            private set
+        /**
+         * 下载所用的 OkHttpClient，由库上下文统一管理：默认为内置实现，
+         * 宿主可经 [AnimLibrary.setOkHttpClient] 传入自己的 client。
+         * 证书信任策略见 [setTrustAllCertificates]
+         */
+        val okHttpClient: OkHttpClient
+            get() = AnimLibrary.okHttpClient
 
         /**
          * 是否信任所有证书(忽略证书校验与主机名校验)。
          * 默认关闭(安全校验);自签证书等特殊场景可显式开启,立即生效于后续下载
          */
         fun setTrustAllCertificates(enabled: Boolean) {
-            if (trustAllCertificatesEnabled == enabled) return
-            trustAllCertificatesEnabled = enabled
-            okHttpClient = buildHttpClient(enabled)
-        }
-
-        private fun buildHttpClient(trustAll: Boolean): OkHttpClient {
-            return OkHttpClient.Builder()
-                .connectTimeout(20, TimeUnit.SECONDS)
-                .readTimeout(20, TimeUnit.SECONDS)
-                .writeTimeout(20, TimeUnit.SECONDS)
-                .callTimeout(60, TimeUnit.SECONDS)
-                .apply {
-                    if (trustAll) {
-                        sslSocketFactory(
-                            trustAllSslContext.socketFactory,
-                            trustAllCerts[0] as X509TrustManager
-                        )
-                        hostnameVerifier(trustAllHostnameVerifier)
-                    }
-                }
-                .build()
+            AnimLibrary.setTrustAllCertificates(enabled)
         }
 
         /**
@@ -138,11 +98,11 @@ class FileDownloadManager(
     private val downloadJobs = ConcurrentHashMap<String, Job>()
     private val downloadStatus = ConcurrentHashMap<String, MutableStateFlow<DownloadStatus>>()
 
-    // 启动下载
-    fun download(
+    // 启动下载（参数默认值继承自 [FileDownloadInterface.download]）
+    override fun download(
         url: String,
         saveFile: File,
-        headers: Map<String, String> = emptyMap()
+        headers: Map<String, String>
     ): Flow<DownloadStatus> {
         val key = downloadKey(url, saveFile)
         // 在途任务（含信号量排队中）直接复用同一下载；
@@ -304,7 +264,7 @@ class FileDownloadManager(
      * 若等任务自行排干后再清理，"取消 → 重下"（如 svga 的等待者接管）窗口内的
      * 新调用会复用到已终态的旧流而立即失败
      */
-    fun cancelDownload(url: String, saveFile: File? = null, deleteFile: Boolean = true) {
+    override fun cancelDownload(url: String, saveFile: File?, deleteFile: Boolean) {
         matchingKeys(url, saveFile).forEach { key ->
             val statusFlow = downloadStatus.remove(key) ?: return@forEach
             statusFlow.value = statusFlow.value.copy(state = DownloadState.CANCELLED)

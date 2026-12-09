@@ -1,13 +1,14 @@
 package cn.leo.base.cache
 
 import android.content.Context
+import cn.leo.base.AnimLibrary
 import java.io.File
 import java.security.MessageDigest
 
 /**
  * @Author     :Leo
  * Date        :2026/11/6
- * Description : bitmap 磁盘缓存（svga/vap 共享, 目录 cacheDir/bitmap/）
+ * Description : bitmap 磁盘缓存（svga/vap 共享, 目录 <缓存根目录>/bitmap/, 默认 cacheDir/bitmap/）
  *
  * 存储委托 [LruDiskCache]: 默认 64MB 容量上限(解码后的 PNG 重复体), 命中刷新 LRU 顺序,
  * 写入后台记账并按 lastModified 淘汰最旧条目
@@ -37,7 +38,7 @@ object BitmapDiskCache {
     }
 
     /**
-     * 缓存文件: cacheDir/bitmap/<key>.png（目录不存在时自动创建）
+     * 缓存文件: <缓存根目录>/bitmap/<key>.png（默认 cacheDir/bitmap/, 目录不存在时自动创建）
      */
     fun cacheFile(context: Context, cacheKey: String): File {
         ensureDiskCache(context)
@@ -65,7 +66,7 @@ object BitmapDiskCache {
 
     // ------------------------------------------------------------------
 
-    private fun dir(context: Context): File = File(context.cacheDir, DIR_NAME)
+    private fun dir(context: Context): File = AnimLibrary.getCacheDir(context, DIR_NAME)
 
     @Synchronized
     private fun ensureDiskCache(context: Context): LruDiskCache? {

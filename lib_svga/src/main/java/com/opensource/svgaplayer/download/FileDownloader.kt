@@ -1,8 +1,8 @@
 package com.opensource.svgaplayer.download
 
+import cn.leo.base.AnimLibrary
 import cn.leo.base.download.DownloadState
 import cn.leo.base.download.DownloadStatus
-import cn.leo.base.download.FileDownloadManager
 import com.opensource.svgaplayer.cache.SVGAFileCache
 import com.opensource.svgaplayer.coroutine.SvgaCoroutineManager
 import com.opensource.svgaplayer.utils.log.LogUtils
@@ -14,8 +14,9 @@ import java.io.InputStream
 import java.net.URL
 
 /**
- * [FileDownloadManager.shared] 的回调式适配层：
- * 下载本体统一走共享下载器（并发额度、同 url+file 在途去重、取消中断网络读），
+ * [FileDownloadInterface] 的回调式适配层：
+ * 下载本体统一走库上下文配置的文件下载器（默认 FileDownloadManager.shared：
+ * 并发额度、同 url+file 在途去重、取消中断网络读），
  * 对 SVGAParser/SVGAManager 保持原有的回调 API 不变
  */
 open class FileDownloader {
@@ -43,6 +44,8 @@ open class FileDownloader {
         //下载到缓存地址
         val cacheKey = SVGAFileCache.buildCacheKey(url)
         val cacheFile = SVGAFileCache.buildCacheFile(cacheKey)
+        //发起与取消固定用同一个下载器实例：下载途中宿主替换下载器时，取消仍打到在途下载所在实例
+        val downloader = AnimLibrary.fileDownloader
         return SvgaCoroutineManager.launchIo {
             LogUtils.info(
                 TAG, "================ file download start ================ " +
@@ -51,7 +54,7 @@ open class FileDownloader {
             try {
                 //StateFlow 不会正常结束，用 first 只等首个终态后返回，包装 Job 才能按期完成，
                 //SVGADiskLoadingQueue 的 in-flight 移交（下载完成→解码协程注册）依赖这一点
-                val status = FileDownloadManager.shared.download(urlString, cacheFile)
+                val status = downloader.download(urlString, cacheFile)
                     .onEach { status ->
                         //转发含进度与终态的全部状态，供上层做下载进度回调（终态仍由下方统一处理）
                         onDownloadState?.invoke(status)
@@ -95,7 +98,7 @@ open class FileDownloader {
                 if (cause is CancellationException) {
                     //包装任务取消 → 停掉 manager 侧下载（不删正式缓存文件：
                     //取消时最多存在 shadow 半成品，由 manager 任务自身的异常清理删除）
-                    FileDownloadManager.shared.cancelDownload(urlString, cacheFile, deleteFile = false)
+                    downloader.cancelDownload(urlString, cacheFile, deleteFile = false)
                 }
             }
         }

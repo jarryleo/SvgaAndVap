@@ -23,12 +23,20 @@ import kotlin.time.Duration.Companion.seconds
  * @Author     :Leo
  * Date        :2024/7/2
  * Description : Bitmap下载器（svga/vap 共享, 内存缓存 -> 磁盘缓存 -> 网络下载）
+ *
+ * [BitmapDownloadInterface] 的默认实现：网络下载经 [BitmapUrlDecoder] 落盘到源文件缓存，
+ * 底层走库上下文配置的文件下载器 / OkHttpClient / 缓存根目录（与 svga、vap 的下载链路一致）
  */
 class BitmapDownloader private constructor() : BitmapDownloadInterface {
 
     companion object {
         private const val TAG = "BitmapDownloader"
-        var bitmapDownloader: BitmapDownloadInterface = BitmapDownloader()
+
+        /** 默认实现实例(内存缓存 -> 磁盘缓存 -> 网络下载)，外部下载器替换后可用它恢复默认 */
+        @JvmStatic
+        val default: BitmapDownloadInterface = BitmapDownloader()
+
+        var bitmapDownloader: BitmapDownloadInterface = default
     }
 
     // 在途 url 去重: newKeySet 的 add 原子返回是否首次加入,

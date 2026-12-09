@@ -1,6 +1,7 @@
 package com.opensource.svgaplayer.cache
 
 import android.content.Context
+import cn.leo.base.AnimLibrary
 import cn.leo.base.cache.LruDiskCache
 import com.opensource.svgaplayer.coroutine.SvgaCoroutineManager
 import com.opensource.svgaplayer.utils.log.LogUtils
@@ -29,9 +30,10 @@ object SVGAFileCache {
      * 缓存根目录, 仅 [init] 赋值。
      * 旧实现是 String 哨兵值("/") + 读取时 mkdirs 的副作用 getter——
      * 未初始化时读取会静默落到文件系统根目录(冷启动加载失败的根源之一),
-     * 且"读路径即建目录"难以推理。现改为显式 [dir]: 未初始化时打错误日志并返回根目录兜底,
-     * 目录创建只发生在 [init](经 LruDiskCache.initAsync 的 mkdirs)
-     */
+ * 且"读路径即建目录"难以推理。现改为显式 [dir]: 未初始化时打错误日志并返回根目录兜底,
+ * 目录创建只发生在 [init](经 LruDiskCache.initAsync 的 mkdirs)。
+ * 根目录经 [AnimLibrary.getCacheDir] 解析: 默认 cacheDir/svga, 宿主可经 [AnimLibrary.setCacheDir] 更换
+ */
     @Volatile
     private var cacheDir: File? = null
 
@@ -41,7 +43,7 @@ object SVGAFileCache {
 
     internal fun init(context: Context) {
         if (isInitialized()) return
-        val dir = File(context.cacheDir, "svga")
+        val dir = AnimLibrary.getCacheDir(context, "svga")
         cacheDir = dir
         diskCache = LruDiskCache(dir, DEFAULT_MAX_CACHE_BYTES).apply { initAsync() }
     }

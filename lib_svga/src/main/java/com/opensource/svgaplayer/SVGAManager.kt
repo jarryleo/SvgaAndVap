@@ -5,6 +5,7 @@ import android.net.http.HttpResponseCache
 import cn.leo.base.AnimLibrary
 import cn.leo.base.cache.BitmapCache
 import cn.leo.base.cache.BitmapDiskCache
+import cn.leo.base.cache.DevicePerformance
 import cn.leo.base.download.BitmapDownloadInterface
 import cn.leo.base.log.ILogger
 import com.opensource.svgaplayer.cache.SVGAFileCache
@@ -13,7 +14,6 @@ import com.opensource.svgaplayer.download.FileDownloader
 import com.opensource.svgaplayer.url.UrlDecoder
 import com.opensource.svgaplayer.url.UrlDecoderManager
 import com.opensource.svgaplayer.utils.log.SVGALogger
-import java.io.File
 import java.net.URL
 import java.net.URLDecoder
 import java.util.concurrent.ThreadPoolExecutor
@@ -29,11 +29,23 @@ object SVGAManager {
     private var appContext: Context? = null
     private var httpCacheSize: Long = 64L * 1024 * 1024
 
+    /**
+     * 初始化 svga 库（幂等，可重复调用）
+     *
+     * @param memoryCacheMaxBytes 解码实体的内存缓存字节预算（仅 isCacheToMemory = true 时参与）。
+     * 不传则按机型性能分档：低配 32MB / 中配 64MB / 高配 128MB（分档规则见 [DevicePerformance]）；
+     * 已通过 [SVGAMemoryCache.defaultMaxBytes] 手动指定过则沿用手动值
+     * @param httpCacheSize HttpResponseCache 的磁盘容量(字节)
+     * @param logEnabled 是否输出日志
+     * @param loggerProxy 日志代理
+     * @param urlDecoder 全局 url 改写器
+     * @param threadPoolExecutor 自定义解码线程池
+     */
     @JvmOverloads
     @JvmStatic
     fun init(
         context: Context,
-        memoryCacheMaxBytes: Long = SVGAMemoryCache.defaultMaxBytes,
+        memoryCacheMaxBytes: Long = SVGAMemoryCache.resolveMaxBytes(context),
         httpCacheSize: Long = 64L * 1024 * 1024,
         logEnabled: Boolean = false,
         loggerProxy: ILogger? = null,
@@ -45,7 +57,7 @@ object SVGAManager {
         try {
             val installed = HttpResponseCache.getInstalled()
             if (installed == null) {
-                val cacheDir = File(context.cacheDir, "http")
+                val cacheDir = AnimLibrary.getCacheDir(context, "http")
                 HttpResponseCache.install(cacheDir, httpCacheSize)
             }
         } catch (e: Exception) {
@@ -149,7 +161,7 @@ object SVGAManager {
         val context = appContext ?: return
         try {
             HttpResponseCache.getInstalled()?.delete()
-            HttpResponseCache.install(File(context.cacheDir, "http"), httpCacheSize)
+            HttpResponseCache.install(AnimLibrary.getCacheDir(context, "http"), httpCacheSize)
         } catch (e: Exception) {
             e.printStackTrace()
         }
