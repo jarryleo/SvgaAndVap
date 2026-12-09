@@ -24,7 +24,7 @@ dependencyResolutionManagement {
 
 rootProject.name = "SvgaAndVap"
 include(":app")
-include(":lib_svga")
-include(":lib_base")
-include(":lib_vap")
-include(":lib_compose")
+include(":lib_anim_svga")
+include(":lib_anim_base")
+include(":lib_anim_vap")
+include(":lib_anim_compose")

@@ -255,7 +255,7 @@ state.setVolume(0.5f)                  // 音量
 state.isRunning                        // 查询播放状态（非响应式，刷新 UI 请配合回调）
 ```
 
-完整示例（资源切换 + 下载进度 + 动态元素 + 播放控制）可参考 demo：[VapTestActivity.kt](../app/src/main/java/cn/leo/svgaandvap/VapTestActivity.kt)。
+完整示例（资源切换 + 下载进度 + 动态元素 + 播放控制）可参考 demo：[VapTestActivity.kt](../app/src/main/java/com/anim/svgaandvap/VapTestActivity.kt)。
 
 ## 最佳实践
 

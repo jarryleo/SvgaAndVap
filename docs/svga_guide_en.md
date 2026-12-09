@@ -297,7 +297,7 @@ state.setVolume(0.5f)
 state.isAnimating        // playback state query (not reactive; use callbacks to refresh UI)
 ```
 
-A complete example (source picker + loop count + playback controls) lives in the demo: [SvgaTestActivity.kt](../app/src/main/java/cn/leo/svgaandvap/SvgaTestActivity.kt).
+A complete example (source picker + loop count + playback controls) lives in the demo: [SvgaTestActivity.kt](../app/src/main/java/com/anim/svgaandvap/SvgaTestActivity.kt).
 
 ## Advanced
 

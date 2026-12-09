@@ -255,7 +255,7 @@ state.setVolume(0.5f)                  // volume
 state.isRunning                        // playback state query (not reactive; use callbacks to refresh UI)
 ```
 
-A complete example (source switching + download progress + dynamic elements + playback controls) lives in the demo: [VapTestActivity.kt](../app/src/main/java/cn/leo/svgaandvap/VapTestActivity.kt).
+A complete example (source switching + download progress + dynamic elements + playback controls) lives in the demo: [VapTestActivity.kt](../app/src/main/java/com/anim/svgaandvap/VapTestActivity.kt).
 
 ## Best practices
 

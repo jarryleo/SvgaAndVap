@@ -297,7 +297,7 @@ state.setVolume(0.5f)
 state.isAnimating        // 查询播放状态（非响应式，刷新 UI 请配合回调）
 ```
 
-完整示例（选择资源 + 循环次数 + 播放控制）可参考 demo：[SvgaTestActivity.kt](../app/src/main/java/cn/leo/svgaandvap/SvgaTestActivity.kt)。
+完整示例（选择资源 + 循环次数 + 播放控制）可参考 demo：[SvgaTestActivity.kt](../app/src/main/java/com/anim/svgaandvap/SvgaTestActivity.kt)。
 
 ## 进阶
 

@@ -4,7 +4,7 @@ plugins {
 }
 
 android {
-    namespace = "cn.leo.svgaandvap"
+    namespace = "com.anim.svgaandvap"
     compileSdk {
         version = release(36)
     }
@@ -37,9 +37,9 @@ android {
 }
 
 dependencies {
-    implementation(project(":lib_compose"))
-    implementation(project(":lib_svga"))
-    implementation(project(":lib_vap"))
+    implementation(project(":lib_anim_compose"))
+    implementation(project(":lib_anim_svga"))
+    implementation(project(":lib_anim_vap"))
     implementation(platform(libs.androidx.compose.bom))
     implementation(libs.androidx.activity.compose)
     implementation(libs.androidx.compose.material3)
