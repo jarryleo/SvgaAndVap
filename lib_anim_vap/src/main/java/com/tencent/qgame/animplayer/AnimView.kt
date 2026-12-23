@@ -290,18 +290,23 @@ open class AnimView @JvmOverloads constructor(
 
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
-        player.isDetachedFromWindow = false
+        player.onAttachedToWindow()
         onResume()
     }
 
     override fun onDetachedFromWindow() {
-        super.onDetachedFromWindow()
+        // 先标记 detached 再走 super: super 会派发子 TextureView detach,
+        // 其 surface 销毁回调触发的 destroyThread 依赖该标志决定是否真正退出线程
         player.isDetachedFromWindow = true
+        super.onDetachedFromWindow()
         loadJob?.cancel("onDetachedFromWindow")
         loadJob = null
         dynamicDownloadJob?.cancel("onDetachedFromWindow")
         dynamicDownloadJob = null
         onPause()
+        // 动画正常播完后 innerTextureView 已被 clearView 移除, 不再有 surface 销毁回调;
+        // 在此补一次强制销毁, 回收被保留复用的 anim_render/decode/audio 线程(否则随视图泄漏)
+        player.onDetachedFromWindow()
     }
 
     override fun onVisibilityChanged(changedView: View, visibility: Int) {
@@ -618,10 +623,12 @@ open class AnimView @JvmOverloads constructor(
      * "读取缓存文件"之后的下载/播放链路全部失效。
      */
     fun release() {
-        player.isDetachedFromWindow = true
         // 作废尚未执行的停止-重启链路,防止释放后旧 runnable 又把播放拉起来
         playGeneration++
         afterStopRunnable = null
+        // 强制销毁当前会话并退出解码/渲染/音频线程:
+        // 不再依赖 onSurfaceTextureDestroyed 的 surface 状态判断(播完后 isSurfaceAvailable=false 会早退)
+        player.release()
         destroy()
         uiHandler.removeCallbacksAndMessages(null)
         setFetchResource(null)

@@ -25,6 +25,7 @@ import android.view.Surface
 import com.tencent.qgame.animplayer.file.IFileContainer
 import com.tencent.qgame.animplayer.util.ALog
 import com.tencent.qgame.animplayer.util.MediaUtil
+import java.util.concurrent.atomic.AtomicBoolean
 
 class HardDecoder(player: AnimPlayer) : Decoder(player), SurfaceTexture.OnFrameAvailableListener {
 
@@ -36,7 +37,13 @@ class HardDecoder(player: AnimPlayer) : Decoder(player), SurfaceTexture.OnFrameA
     private var surface: Surface? = null
     private var glTexture: SurfaceTexture? = null
     private val bufferInfo by lazy { MediaCodec.BufferInfo() }
+    // 主线程 destroy() 写, 解码线程 release() / 渲染线程读, 需保证可见性
+    @Volatile
     private var needDestroy = false
+
+    // destroyInner(渲染清理 + onVideoDestroy)是否已投递/执行过:
+    // 正常播完/中途销毁只允许执行一次; 之后 release/detach 再次 destroy 时只补线程回收
+    private val destroyScheduled = AtomicBoolean(false)
 
     // 动画的原始尺寸
     private var videoWidth = 0
@@ -53,6 +60,7 @@ class HardDecoder(player: AnimPlayer) : Decoder(player), SurfaceTexture.OnFrameA
     override fun start(fileContainer: IFileContainer) {
         isStopReq = false
         needDestroy = false
+        destroyScheduled.set(false)
         isRunning = true
         renderThread.handler?.post {
             startPlay(fileContainer)
@@ -438,6 +446,12 @@ class HardDecoder(player: AnimPlayer) : Decoder(player), SurfaceTexture.OnFrameA
     }
 
     private fun destroyInner() {
+        if (!destroyScheduled.compareAndSet(false, true)) {
+            // 清理流程已投递/已执行(典型: 正常播完时已走过一次 destroyInner),
+            // 此时只补一次纯线程回收, 避免重复触发 onVideoDestroy 等回调
+            quitThreadsIfDetached()
+            return
+        }
         ALog.i(TAG, "destroyInner")
         renderThread.handler?.post {
             player.pluginManager.onDestroy()

@@ -55,6 +55,8 @@ class AnimPlayer(val animView: IAnimView) {
 
     // 视频模式
     var videoMode: Int = Constant.VIDEO_MODE_SPLIT_HORIZONTAL
+    // 主线程写 / 渲染线程、音频线程在 destroyThread 时读, 必须保证可见性
+    @Volatile
     var isDetachedFromWindow = false
     @Volatile
     var isSurfaceAvailable = false
@@ -72,6 +74,14 @@ class AnimPlayer(val animView: IAnimView) {
      */
     @Volatile
     private var startEpoch = 0
+
+    /** 当前启动会话代际号快照: 供异步线程回收校验是否已被重新启动的新会话取代 */
+    internal val startEpochSnapshot: Int
+        get() = startEpoch
+
+    /** AnimView 已调用 release(): 终态, 后续 attach/detach 不再重新激活 */
+    @Volatile
+    private var released = false
 
     /**
      * 音量,范围 [0.0, 1.0]。
@@ -111,6 +121,53 @@ class AnimPlayer(val animView: IAnimView) {
         }
         isSurfaceAvailable = false
         isStartRunning = false
+        decoder?.destroy()
+        audioPlayer?.destroy()
+    }
+
+    /**
+     * 视图重新 attach 到窗口: 清除 detached 标记, 之后可再次 startPlay(线程会自动重建)。
+     * release() 之后为终态, 不再恢复。
+     */
+    fun onAttachedToWindow() {
+        if (released) return
+        isDetachedFromWindow = false
+    }
+
+    /**
+     * 视图从窗口分离时的收尾: 停止并真正退出解码/渲染/音频线程。
+     * 需在 isDetachedFromWindow 置 true 且 AnimView.onPause() 之后调用。
+     * 与 [onSurfaceTextureDestroyed] 不同, 本方法不依赖 surface 状态早退:
+     * 正常播完时 isSurfaceAvailable/isStartRunning 已为 false, 但线程仍被保留供重播复用,
+     * 若这里不补一次销毁, 这些线程会随 AnimView 永久泄漏。
+     */
+    fun onDetachedFromWindow() {
+        if (released) return
+        destroySession()
+    }
+
+    /**
+     * 终止性释放(AnimView.release): 幂等。强制销毁当前会话并退出线程, 不依赖 surface 状态早退;
+     * 释放后 AnimView 不应再复用。
+     */
+    fun release() {
+        if (released) return
+        released = true
+        isDetachedFromWindow = true
+        destroySession()
+    }
+
+    /**
+     * 销毁当前播放会话:
+     * - 递增代际号, 作废 renderThread 队列中尚未执行的 parseConfig / 等待 surface 的启动流程;
+     * - decoder/audioPlayer 的 destroy 在 isDetachedFromWindow=true 时会走真正的线程退出;
+     *   若动画已经正常播完(清理已执行过), 则只补一次纯线程回收, 不重复触发 onVideoDestroy 等回调。
+     */
+    private fun destroySession() {
+        startEpoch++
+        startRunnable = null
+        isStartRunning = false
+        isSurfaceAvailable = false
         decoder?.destroy()
         audioPlayer?.destroy()
     }

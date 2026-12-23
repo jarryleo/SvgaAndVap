@@ -32,10 +32,13 @@ abstract class Decoder(val player: AnimPlayer) : IAnimListener {
 
         fun createThread(handlerHolder: HandlerHolder, name: String): Boolean {
             try {
-                if (handlerHolder.thread == null || handlerHolder.thread?.isAlive == false) {
-                    handlerHolder.thread = HandlerThread(name).apply {
-                        start()
-                        handlerHolder.handler = Handler(looper)
+                // 与 destroyThread 共用 holder 锁, 避免并发创建/退出导致 holder 状态错乱
+                synchronized(handlerHolder) {
+                    if (handlerHolder.thread == null || handlerHolder.thread?.isAlive == false) {
+                        handlerHolder.thread = HandlerThread(name).apply {
+                            start()
+                            handlerHolder.handler = Handler(looper)
+                        }
                     }
                 }
                 return true
@@ -137,15 +140,45 @@ abstract class Decoder(val player: AnimPlayer) : IAnimListener {
 
 
     fun destroyThread() {
-        if (player.isDetachedFromWindow) {
-            ALog.i(TAG, "destroyThread")
-            renderThread.handler?.removeCallbacksAndMessages(null)
-            decodeThread.handler?.removeCallbacksAndMessages(null)
-            renderThread.thread = quitSafely(renderThread.thread)
-            decodeThread.thread = quitSafely(decodeThread.thread)
-            renderThread.handler = null
-            decodeThread.handler = null
+        quitThreadIfDetached(renderThread)
+        quitThreadIfDetached(decodeThread)
+    }
+
+    /**
+     * 在 holder 锁内二次校验 detached 后再退出线程:
+     * 避免主线程刚重新 attach 并复用旧线程(createThread)时被旧的清理流程误杀。
+     */
+    private fun quitThreadIfDetached(holder: HandlerHolder) {
+        synchronized(holder) {
+            if (!player.isDetachedFromWindow) return
+            ALog.i(TAG, "destroyThread ${holder.thread?.name}")
+            holder.handler?.removeCallbacksAndMessages(null)
+            holder.thread = quitSafely(holder.thread)
+            holder.handler = null
         }
+    }
+
+    /**
+     * 仅回收已空闲的解码/渲染线程(不重复执行 render/plugin 清理, 不触发 onVideoDestroy 回调)。
+     * 正常播完时 destroyInner 已清理过一轮, 但 destroyThread 因视图仍 attach 而保留了线程;
+     * release/detach 时需要补这一次纯线程回收, 否则这些线程会随 AnimView 永久泄漏。
+     * 投递到渲染线程并按会话代际校验, 避免误杀重新 attach 后启动的新会话。
+     */
+    fun quitThreadsIfDetached() {
+        if (!player.isDetachedFromWindow) return
+        val epoch = player.startEpochSnapshot
+        val quit = Runnable {
+            if (!player.isDetachedFromWindow) return@Runnable
+            if (epoch != player.startEpochSnapshot) {
+                ALog.i(TAG, "quitThreads abandoned, stale epoch=$epoch current=${player.startEpochSnapshot}")
+                return@Runnable
+            }
+            destroyThread()
+        }
+        val handler = renderThread.handler
+        if (handler != null && handler.post(quit)) return
+        // 渲染线程尚未创建或已退出: 直接尝试回收(holder 为空时内部 no-op)
+        destroyThread()
     }
 
     fun onSurfaceSizeChanged(width: Int, height: Int) {

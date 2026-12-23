@@ -236,10 +236,13 @@ class AudioPlayer(val player: AnimPlayer) {
     }
 
     private fun destroyInner() {
-        if (player.isDetachedFromWindow) {
+        synchronized(decodeThread) {
+            // holder 锁内二次校验: 防止重新 attach 后的新会话刚复用线程就被旧清理流程误杀
+            if (!player.isDetachedFromWindow) return
             ALog.i(TAG, "destroyThread")
             decodeThread.handler?.removeCallbacksAndMessages(null)
             decodeThread.thread = Decoder.quitSafely(decodeThread.thread)
+            decodeThread.handler = null
         }
     }
 
